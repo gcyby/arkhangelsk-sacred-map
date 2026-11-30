@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Религиозное наследие Архангельской области — Интерактивная карта и 3D-реконструкции</title>
+  <meta name="description" content="Интерактивная карта действующих и утраченных религиозных объектов Архангельской области: храмы, часовни, монастыри, мечети, кирхи и синагоги. Исторические карточки, фотографии, причины утраты и 3D-модели." />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet & MarkerCluster -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+
+  <link rel="stylesheet" href="./css/styles.css" />
+
+  <!-- Import map for Three.js ES modules (GitHub Pages compatible, zero build) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="topbar-brand">
+      <button id="toggleSidebarBtn" class="icon-btn mobile-only" title="Фильтры и список" aria-label="Открыть панель фильтров">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="brand-emblem" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
+          <path d="M16 3V8M13.5 5.5H18.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <path d="M11 14C11 10.5 16 8 16 8C16 8 21 10.5 21 14C21 16.5 19.2 18 19.2 18H12.8C12.8 18 11 16.5 11 14Z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M8 18H24V28H8V18Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M13 28V22.5C13 21.1 14.3 20 16 20C17.7 20 19 21.1 19 22.5V28" stroke="currentColor" stroke-width="1.6"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="brand-title">Святыни Архангельского Севера</h1>
+        <p class="brand-subtitle">Интерактивная карта действующих и утраченных религиозных объектов</p>
+      </div>
+    </div>
+
+    <div class="topbar-stats" id="topStats">
+      <div class="stat-pill stat-all" title="Всего объектов в каталоге">
+        <span class="stat-num" id="statTotal">—</span>
+        <span class="stat-lbl">Всего</span>
+      </div>
+      <div class="stat-pill stat-active" title="Действующие храмы, монастыри, мечети, общины">
+        <span class="stat-dot dot-active"></span>
+        <span class="stat-num" id="statActive">—</span>
+        <span class="stat-lbl">Действ.</span>
+      </div>
+      <div class="stat-pill stat-inactive" title="Недействующие, руинированные или восстанавливаемые">
+        <span class="stat-dot dot-inactive"></span>
+        <span class="stat-num" id="statInactive">—</span>
+        <span class="stat-lbl">Недейств.</span>
+      </div>
+      <div class="stat-pill stat-lost" title="Полностью утраченные / разрушенные памятники">
+        <span class="stat-dot dot-lost"></span>
+        <span class="stat-num" id="statLost">—</span>
+        <span class="stat-lbl">Утрач.</span>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="openStatsBtn" class="btn-secondary" title="Аналитика утрат и архитектуры">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
+        <span class="hide-sm">Статистика</span>
+      </button>
+      <button id="openAboutBtn" class="btn-secondary" title="О проекте и источниках">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+        <span class="hide-sm">О карте</span>
+      </button>
+      <button id="themeToggleBtn" class="icon-btn" title="Переключить тему (светлая / ночная)" aria-label="Сменить тему">
+        <svg id="themeIconSun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg id="themeIconMoon" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="workspace">
+    <!-- Sidebar: Filters + Results List -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-filters">
+        <div class="search-box">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" id="searchInput" placeholder="Поиск по названию, селу, причине утраты..." autocomplete="off" />
+        </div>
+
+        <!-- Status Quick Pills -->
+        <div class="filter-pills" id="statusFilterGroup" role="group" aria-label="Фильтр по статусу">
+          <button class="pill active" data-status="all">Все</button>
+          <button class="pill" data-status="active"><span class="dot dot-active"></span>Действующие</button>
+          <button class="pill" data-status="inactive"><span class="dot dot-inactive"></span>Недействующие</button>
+          <button class="pill" data-status="lost"><span class="dot dot-lost"></span>Утраченные</button>
+        </div>
+
+        <div class="filter-grid">
+          <label class="filter-field">
+            <span>Тип объекта</span>
+            <select id="typeSelect">
+              <option value="all">Все типы</option>
+              <option value="church">Церкви и храмы</option>
+              <option value="cathedral">Соборы</option>
+              <option value="chapel">Часовни</option>
+              <option value="monastery">Монастыри и скиты</option>
+              <option value="belltower">Колокольни</option>
+              <option value="mosque">Мечети</option>
+              <option value="lutheran_catholic">Кирхи и костёлы</option>
+              <option value="synagogue">Синагоги</option>
+              <option value="other_faith">Другие общины</option>
+            </select>
+          </label>
+
+          <label class="filter-field">
+            <span>Район / Город</span>
+            <select id="districtSelect">
+              <option value="all">Вся область (24 округа)</option>
+            </select>
+          </label>
+
+          <label class="filter-field">
+            <span>Материал</span>
+            <select id="materialSelect">
+              <option value="all">Любой</option>
+              <option value="wood">Деревянное зодчество</option>
+              <option value="stone">Камень и кирпич</option>
+            </select>
+          </label>
+
+          <label class="filter-field">
+            <span>Конфессия</span>
+            <select id="confessionSelect">
+              <option value="all">Все конфессии</option>
+              <option value="orthodox">Православие</option>
+              <option value="old_believer">Старообрядчество</option>
+              <option value="islam">Ислам</option>
+              <option value="lutheran">Лютеранство</option>
+              <option value="catholic">Католицизм</option>
+              <option value="judaism">Иудаизм</option>
+              <option value="buddhism">Буддизм</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="filter-toggles">
+          <label class="checkbox-label">
+            <input type="checkbox" id="onlyPhotoCheck" />
+            <span>Только с фото</span>
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="syncBoundsCheck" />
+            <span>В видимой области карты</span>
+          </label>
+          <button id="resetFiltersBtn" class="btn-link">Сбросить</button>
+        </div>
+      </div>
+
+      <div class="list-header">
+        <span id="resultsCount">Загрузка каталога...</span>
+        <select id="sortSelect" aria-label="Сортировка">
+          <option value="featured">Сначала знаковые</option>
+          <option value="name">По алфавиту</option>
+          <option value="year_asc">Сначала древние</option>
+          <option value="lost_first">Сначала утраченные</option>
+        </select>
+      </div>
+
+      <div class="object-list" id="objectList">
+        <div class="loading-skeleton">Загрузка объектов Архангельской области...</div>
+      </div>
+
+      <div class="list-pagination hidden" id="listPagination">
+        <button id="loadMoreBtn" class="btn-secondary full-width">Показать ещё</button>
+      </div>
+    </aside>
+
+    <!-- Map Container -->
+    <section class="map-stage" aria-label="Интерактивная карта">
+      <div id="map"></div>
+
+      <!-- Floating Basemap & Layer Switcher -->
+      <div class="map-controls-overlay">
+        <div class="basemap-switcher" id="basemapSwitcher">
+          <button class="basemap-btn active" data-layer="osm">Карта</button>
+          <button class="basemap-btn" data-layer="topo">Рельеф</button>
+          <button class="basemap-btn" data-layer="sat">Спутник</button>
+          <button class="basemap-btn" data-layer="dark">Ночь</button>
+        </div>
+        <button id="fitBoundsBtn" class="map-action-btn" title="Показать всю Архангельскую область">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          <span>Вся область</span>
+        </button>
+      </div>
+
+      <!-- Floating Map Legend -->
+      <div class="map-legend">
+        <div class="legend-title">Обозначения</div>
+        <div class="legend-items">
+          <span><i class="legend-dot dot-active"></i>Действующий</span>
+          <span><i class="legend-dot dot-inactive"></i>Недейств. / Руины</span>
+          <span><i class="legend-dot dot-lost"></i>Утраченный</span>
+          <span><i class="legend-dot dot-faith"></i>Иноверческий / Старообр.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide-Over Detail Card -->
+    <aside class="detail-drawer hidden" id="detailDrawer" aria-live="polite">
+      <div class="drawer-topbar">
+        <span class="drawer-breadcrumb" id="drawerDistrict">—</span>
+        <div class="drawer-topbar-actions">
+          <button id="copyShareBtn" class="icon-btn" title="Скопировать ссылку на объект">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          </button>
+          <button id="closeDrawerBtn" class="icon-btn" title="Закрыть карточку" aria-label="Закрыть карточку">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="drawer-scroll" id="drawerScroll">
+        <!-- Media Tabs: Photo vs 3D Model -->
+        <div class="media-tabs">
+          <button class="media-tab active" data-tab="photo">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            Фотография
+          </button>
+          <button class="media-tab" data-tab="model3d">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+            3D-модель
+          </button>
+        </div>
+
+        <!-- Photo Panel -->
+        <div class="media-panel" id="photoPanel">
+          <div class="hero-photo-wrap" id="heroPhotoWrap">
+            <img id="detailPhoto" src="" alt="" loading="lazy" />
+            <div id="photoFallback" class="photo-fallback hidden"></div>
+            <button id="zoomPhotoBtn" class="photo-zoom-btn hidden" title="Открыть фото крупнее">🔍 Увеличить</button>
+            <div id="photoStatusRibbon" class="photo-ribbon"></div>
+          </div>
+          <div class="gallery-strip hidden" id="galleryStrip"></div>
+        </div>
+
+        <!-- 3D Model Panel -->
+        <div class="media-panel hidden" id="model3dPanel">
+          <div class="viewer3d-wrap" id="viewer3dWrap">
+            <canvas id="viewer3dCanvas"></canvas>
+            <div class="viewer3d-toolbar">
+              <div class="v3d-modes">
+                <button class="v3d-btn active" data-mode="historical" title="Исторический облик">Облик</button>
+                <button class="v3d-btn" data-mode="blueprint" title="Архитектурный чертёж">Чертёж</button>
+                <button class="v3d-btn" data-mode="ghost" title="Призрачный силуэт утраченного">Силуэт</button>
+              </div>
+              <div class="v3d-actions">
+                <button class="v3d-icon-btn active" id="v3dRotateBtn" title="Автовращение">⟳</button>
+                <button class="v3d-icon-btn" id="v3dNightBtn" title="Северное сияние / Ночной свет">🌙</button>
+                <button class="v3d-icon-btn" id="v3dResetBtn" title="Сбросить камеру">⌖</button>
+              </div>
+            </div>
+            <div class="viewer3d-caption" id="viewer3dCaption">
+              Загрузка 3D-реконструкции...
+            </div>
+          </div>
+        </div>
+
+        <!-- Object Header & Metadata -->
+        <div class="drawer-body">
+          <div class="status-row" id="detailBadges"></div>
+          <h2 class="detail-title" id="detailTitle">—</h2>
+          <p class="detail-location" id="detailLocation">—</p>
+
+          <!-- Dedicated Loss Reason Callout (only for lost / ruined / severely damaged) -->
+          <div class="loss-callout hidden" id="lossCallout">
+            <div class="loss-callout-header">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <span>Почему объект утрачен / не действует</span>
+            </div>
+            <div class="loss-callout-meta" id="lossReasonMeta"></div>
+            <p class="loss-callout-text" id="lossReasonText"></p>
+          </div>
+
+          <!-- Key Metadata Grid -->
+          <dl class="meta-grid" id="detailMetaGrid"></dl>
+
+          <!-- History & Description -->
+          <section class="detail-section">
+            <h3>История и описание</h3>
+            <div class="detail-history" id="detailHistory"></div>
+          </section>
+
+          <!-- Coordinates & External Links -->
+          <section class="detail-section detail-links-section">
+            <div class="coords-box">
+              <span id="detailCoordsText">—</span>
+              <button id="copyCoordsBtn" class="btn-xs">Копировать</button>
+            </div>
+            <div class="external-links" id="detailExternalLinks"></div>
+          </section>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Stats Modal -->
+  <div class="modal-backdrop hidden" id="statsModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2>Статистика религиозного наследия Архангельской области</h2>
+        <button class="icon-btn modal-close" data-close="statsModal">✕</button>
+      </div>
+      <div class="modal-body" id="statsModalBody"></div>
+    </div>
+  </div>
+
+  <!-- About Modal -->
+  <div class="modal-backdrop hidden" id="aboutModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>О проекте</h2>
+        <button class="icon-btn modal-close" data-close="aboutModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p><strong>«Святыни Архангельского Севера»</strong> — интерактивный историко-географический атлас действующих, недействующих и утраченных религиозных объектов Архангельской области.</p>
+        <h4>Что представлено на карте:</h4>
+        <ul>
+          <li>Православные соборы, приходские церкви, деревянные часовни, колокольни и монастыри (включая Соловецкий архипелаг и Кенозерье).</li>
+          <li>Храмы и общины других конфессий региона: соборная мечеть, лютеранская кирха св. Екатерины, католический приход, синагога «Звезда Севера», старообрядческие скиты и буддийский центр.</li>
+          <li>Для утраченных и разрушенных памятников приведены обстоятельства и причины утраты (снос в 1920–1930-е годы, пожары, затопление, ветхость).</li>
+          <li><strong>3D-реконструкции</strong> — интерактивные объёмные модели, построенные на основе архитектурной типологии Русского Севера (шатровые, кубоватые, клетские, ярусные деревянные храмы, каменное пятиглавие, монастырские ансамбли, мечеть, кирха, костёл, синагога).</li>
+        </ul>
+        <h4>Источники данных:</h4>
+        <p>Открытые данные Викиданных (Wikidata), Википедии, OpenStreetMap и Народного каталога православной архитектуры (sobory.ru). Сайт полностью статичен и готов к публикации на GitHub Pages.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lightbox Modal for full-size photos -->
+  <div class="modal-backdrop hidden" id="lightboxModal">
+    <div class="lightbox-wrap">
+      <button class="lightbox-close modal-close" data-close="lightboxModal">✕</button>
+      <img id="lightboxImg" src="" alt="" />
+      <p id="lightboxCaption"></p>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
