@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Религиозное наследие Архангельской области — Интерактивная карта и 3D-реконструкции</title>
-  <meta name="description" content="Интерактивная карта действующих и утраченных религиозных объектов Архангельской области: храмы, часовни, монастыри, мечети, кирхи и синагоги. Исторические карточки, фотографии, причины утраты и 3D-модели." />
+  <title>Религиозное наследие Северо-Запада России (СЗФО) — Интерактивная карта, маршруты и 3D-реконструкции</title>
+  <meta name="description" content="Интерактивная карта действующих и утраченных религиозных объектов всех 11 регионов Северо-Западного федерального округа: храмы, часовни, монастыри, кирхи, мечети, костёлы, синагоги и дацан. Исторические карточки, причины утраты, конструктор экскурсий и 3D-модели." />
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -44,8 +44,8 @@
         </svg>
       </div>
       <div>
-        <h1 class="brand-title">Святыни Архангельского Севера</h1>
-        <p class="brand-subtitle">Интерактивная карта действующих и утраченных религиозных объектов</p>
+        <h1 class="brand-title">Святыни Северо-Запада России</h1>
+        <p class="brand-subtitle">Интерактивная карта всех 11 регионов СЗФО: действующие и утраченные объекты</p>
       </div>
     </div>
 
@@ -72,6 +72,11 @@
     </div>
 
     <div class="topbar-actions">
+      <button id="openRouteBuilderBtn" class="btn-secondary btn-route-top" title="Конструктор маршрутов для экскурсоводов">
+        <span>🧭</span>
+        <span class="hide-sm">Маршрут</span>
+        <span class="route-count-pill" id="topRouteCount">0</span>
+      </button>
       <button id="openStatsBtn" class="btn-secondary" title="Аналитика утрат и архитектуры">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
         <span class="hide-sm">Статистика</span>
@@ -89,8 +94,14 @@
 
   <!-- Main Workspace -->
   <main class="workspace">
-    <!-- Sidebar: Filters + Results List -->
+    <!-- Sidebar: Catalog & Route Builder -->
     <aside class="sidebar" id="sidebar">
+      <div class="sidebar-mode-tabs" role="tablist">
+        <button class="sidebar-mode-tab active" data-sideview="catalog">Каталог</button>
+        <button class="sidebar-mode-tab" data-sideview="route">🧭 Маршрут <span class="route-count-pill" id="sideRouteCount">0</span></button>
+      </div>
+
+      <div class="sidebar-view" id="catalogView">
       <div class="sidebar-filters">
         <div class="search-box">
           <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -106,6 +117,13 @@
         </div>
 
         <div class="filter-grid">
+          <label class="filter-field full-span">
+            <span>Регион СЗФО</span>
+            <select id="regionSelect">
+              <option value="all">Все регионы СЗФО (11 субъектов)</option>
+            </select>
+          </label>
+
           <label class="filter-field">
             <span>Тип объекта</span>
             <select id="typeSelect">
@@ -125,7 +143,7 @@
           <label class="filter-field">
             <span>Район / Город</span>
             <select id="districtSelect">
-              <option value="all">Вся область (24 округа)</option>
+              <option value="all">Все районы и города</option>
             </select>
           </label>
 
@@ -159,8 +177,16 @@
             <span>Только с фото</span>
           </label>
           <label class="checkbox-label">
+            <input type="checkbox" id="only3dCheck" />
+            <span>Только с 3D</span>
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="onlyHeritageCheck" />
+            <span>Только ОКН</span>
+          </label>
+          <label class="checkbox-label">
             <input type="checkbox" id="syncBoundsCheck" />
-            <span>В видимой области карты</span>
+            <span>На экране</span>
           </label>
           <button id="resetFiltersBtn" class="btn-link">Сбросить</button>
         </div>
@@ -170,6 +196,7 @@
         <span id="resultsCount">Загрузка каталога...</span>
         <select id="sortSelect" aria-label="Сортировка">
           <option value="featured">Сначала знаковые</option>
+          <option value="heritage_first">Сначала культурное наследие</option>
           <option value="name">По алфавиту</option>
           <option value="year_asc">Сначала древние</option>
           <option value="lost_first">Сначала утраченные</option>
@@ -182,6 +209,81 @@
 
       <div class="list-pagination hidden" id="listPagination">
         <button id="loadMoreBtn" class="btn-secondary full-width">Показать ещё</button>
+      </div>
+      </div><!-- /#catalogView -->
+
+      <!-- Route Builder View for Tour Guides -->
+      <div class="sidebar-view route-view hidden" id="routeView">
+        <div class="route-controls">
+          <div class="route-mode-row">
+            <div class="route-mode-switch" role="group" aria-label="Тип маршрута">
+              <button class="route-mode-btn active" data-rmode="foot">🚶 Пеший</button>
+              <button class="route-mode-btn" data-rmode="bus">🚌 Автобусный</button>
+            </div>
+            <label class="dwell-field" title="Среднее время рассказа у каждого объекта">
+              <span>Стоянка:</span>
+              <select id="dwellSelect">
+                <option value="10">10 мин</option>
+                <option value="20" selected>20 мин</option>
+                <option value="30">30 мин</option>
+                <option value="45">45 мин</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="route-gen-box">
+            <span class="route-sub-label">Составить по городу или селу</span>
+            <div class="route-gen-row">
+              <select id="routePlaceSelect" aria-label="Выберите город или село">
+                <option value="">Выберите город / село...</option>
+              </select>
+              <button id="generatePlaceRouteBtn" class="btn-primary-sm">Создать</button>
+            </div>
+            <div class="route-gen-opts">
+              <label class="checkbox-label"><input type="checkbox" id="routeIncludeLost" checked /><span>Включать утраченные</span></label>
+              <label class="checkbox-label"><input type="checkbox" id="routeOnlyFeatured" /><span>Только знаковые</span></label>
+            </div>
+          </div>
+
+          <div class="route-presets-box">
+            <span class="route-sub-label">Готовые экскурсии</span>
+            <div class="route-presets-row">
+              <select id="curatedTourSelect" aria-label="Готовые экскурсии">
+                <option value="">Выберите готовую экскурсию...</option>
+              </select>
+              <button id="loadCuratedTourBtn" class="btn-xs">Открыть</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="route-summary hidden" id="routeSummary">
+          <div class="route-summary-grid">
+            <div><strong id="routeStopTotal">0</strong><span>точек</span></div>
+            <div><strong id="routeDistTotal">0 км</strong><span>путь</span></div>
+            <div><strong id="routeTravelTotal">0 мин</strong><span>в дороге</span></div>
+            <div><strong id="routeFullTimeTotal">0 мин</strong><span>вся экскурсия</span></div>
+          </div>
+          <div class="route-summary-note" id="routeSourceNote"></div>
+        </div>
+
+        <div class="route-stops-list" id="routeStopsList">
+          <div class="loading-skeleton">
+            Маршрут пока пуст.<br /><br />
+            Нажмите <strong>«+ В маршрут»</strong> в карточке любого объекта или выберите город / село выше, чтобы составить пешую или автобусную экскурсию.
+          </div>
+        </div>
+
+        <div class="route-footer hidden" id="routeFooter">
+          <div class="route-footer-row">
+            <button id="optimizeRouteBtn" class="btn-xs" title="Переставить точки для минимального пути">⚡ Оптимизировать</button>
+            <button id="shareRouteBtn" class="btn-xs" title="Скопировать ссылку на маршрут">🔗 Ссылка</button>
+            <button id="clearRouteBtn" class="btn-xs btn-danger-txt" title="Очистить маршрут">✕ Очистить</button>
+          </div>
+          <div class="route-footer-row">
+            <button id="printRouteBtn" class="btn-primary-sm full-width">📄 Маршрутный лист (Печать / PDF)</button>
+            <button id="exportGpxBtn" class="btn-xs" title="Скачать GPX-трек для навигатора">GPX</button>
+          </div>
+        </div>
       </div>
     </aside>
 
@@ -197,9 +299,9 @@
           <button class="basemap-btn" data-layer="sat">Спутник</button>
           <button class="basemap-btn" data-layer="dark">Ночь</button>
         </div>
-        <button id="fitBoundsBtn" class="map-action-btn" title="Показать всю Архангельскую область">
+        <button id="fitBoundsBtn" class="map-action-btn" title="Показать весь Северо-Западный федеральный округ">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-          <span>Вся область</span>
+          <span>Весь СЗФО</span>
         </button>
       </div>
 
@@ -220,6 +322,7 @@
       <div class="drawer-topbar">
         <span class="drawer-breadcrumb" id="drawerDistrict">—</span>
         <div class="drawer-topbar-actions">
+          <button id="toggleRouteStopBtn" class="btn-xs btn-add-route" title="Добавить или убрать объект из экскурсионного маршрута">+ В маршрут</button>
           <button id="copyShareBtn" class="icon-btn" title="Скопировать ссылку на объект">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
           </button>
@@ -231,7 +334,7 @@
 
       <div class="drawer-scroll" id="drawerScroll">
         <!-- Media Tabs: Photo vs 3D Model -->
-        <div class="media-tabs">
+        <div class="media-tabs" id="mediaTabs">
           <button class="media-tab active" data-tab="photo">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
             Фотография
@@ -317,7 +420,7 @@
   <div class="modal-backdrop hidden" id="statsModal">
     <div class="modal-card modal-lg">
       <div class="modal-header">
-        <h2>Статистика религиозного наследия Архангельской области</h2>
+        <h2>Статистика религиозного наследия СЗФО</h2>
         <button class="icon-btn modal-close" data-close="statsModal">✕</button>
       </div>
       <div class="modal-body" id="statsModalBody"></div>
@@ -332,13 +435,14 @@
         <button class="icon-btn modal-close" data-close="aboutModal">✕</button>
       </div>
       <div class="modal-body">
-        <p><strong>«Святыни Архангельского Севера»</strong> — интерактивный историко-географический атлас действующих, недействующих и утраченных религиозных объектов Архангельской области.</p>
+        <p><strong>«Святыни Северо-Запада России»</strong> — интерактивный историко-географический атлас действующих, недействующих и утраченных религиозных объектов всех 11 субъектов СЗФО.</p>
         <h4>Что представлено на карте:</h4>
         <ul>
-          <li>Православные соборы, приходские церкви, деревянные часовни, колокольни и монастыри (включая Соловецкий архипелаг и Кенозерье).</li>
-          <li>Храмы и общины других конфессий региона: соборная мечеть, лютеранская кирха св. Екатерины, католический приход, синагога «Звезда Севера», старообрядческие скиты и буддийский центр.</li>
-          <li>Для утраченных и разрушенных памятников приведены обстоятельства и причины утраты (снос в 1920–1930-е годы, пожары, затопление, ветхость).</li>
-          <li><strong>3D-реконструкции</strong> — интерактивные объёмные модели, построенные на основе архитектурной типологии Русского Севера (шатровые, кубоватые, клетские, ярусные деревянные храмы, каменное пятиглавие, монастырские ансамбли, мечеть, кирха, костёл, синагога).</li>
+          <li>Православные соборы, приходские церкви, деревянные часовни, колокольни и монастыри (от Соловков, Кижей и Валаама до Великого Новгорода, Пскова, Вологды и Санкт-Петербурга).</li>
+          <li>Храмы и общины других конфессий: лютеранские и католические кирхи Калининграда и Петербурга, соборные мечети, синагоги, буддийский дацан Гунзэчойнэй и старообрядческие обители.</li>
+          <li>Для утраченных и разрушенных памятников приведены обстоятельства и причины утраты (снос в 1920–1930-е годы, разрушения в годы Великой Отечественной войны, пожары, затопление, ветхость).</li>
+          <li><strong>Индивидуальные 3D-реконструкции</strong> — объёмные модели знаковых действующих и утраченных памятников СЗФО, воссозданные по их реальной архитектуре.</li>
+          <li><strong>Конструктор экскурсий</strong> — составление пеших и автобусных маршрутов по городам и сёлам с печатным маршрутным листом и экспортом в GPX.</li>
         </ul>
         <h4>Источники данных:</h4>
         <p>Открытые данные Викиданных (Wikidata), Википедии, OpenStreetMap и Народного каталога православной архитектуры (sobory.ru). Сайт полностью статичен и готов к публикации на GitHub Pages.</p>

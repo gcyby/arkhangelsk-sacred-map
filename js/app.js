@@ -10,13 +10,39 @@ import {
   getSilhouetteSvg
 } from './utils.js';
 import { Sacred3DViewer } from './viewer3d.js';
+import {
+  CURATED_TOURS,
+  optimizeStopsOrder,
+  computeRouteGeometry,
+  exportRouteGPX,
+  openPrintableExcursion,
+  formatDuration
+} from './router.js';
 
-const ARK_BOUNDS = [[60.4, 35.4], [66.5, 50.2]];
+const SZFO_BOUNDS = [[54.3, 19.6], [70.0, 66.2]];
+
+const REGION_NAMES = {
+  arkhangelsk: 'Архангельская область',
+  nao: 'Ненецкий АО',
+  karelia: 'Республика Карелия',
+  komi: 'Республика Коми',
+  vologda: 'Вологодская область',
+  murmansk: 'Мурманская область',
+  leningrad: 'Ленинградская область',
+  spb: 'г. Санкт-Петербург',
+  novgorod: 'Новгородская область',
+  pskov: 'Псковская область',
+  kaliningrad: 'Калининградская область'
+};
 
 const state = {
   allObjects: [],
+  objectsById: new Map(),
+  loadedRegions: new Map(),
+  regionLayers: new Map(),
   filtered: [],
   selectedId: null,
+  region: 'all',
   status: 'all',
   type: 'all',
   district: 'all',
@@ -24,13 +50,22 @@ const state = {
   confession: 'all',
   search: '',
   onlyPhoto: false,
+  only3d: false,
+  onlyHeritage: false,
   syncBounds: false,
   sort: 'featured',
   renderedCount: 0,
   pageSize: 40,
   activeTab: 'photo',
   viewer3d: null,
-  markersById: new Map()
+  markersById: new Map(),
+  route: {
+    stops: [],
+    mode: 'foot',
+    dwellMin: 20,
+    stats: { distanceKm: 0, travelMin: 0, legs: [], isFallback: false },
+    sideView: 'catalog'
+  }
 };
 
 // DOM references
@@ -43,11 +78,14 @@ const els = {
   toggleSidebarBtn: document.getElementById('toggleSidebarBtn'),
   searchInput: document.getElementById('searchInput'),
   statusFilterGroup: document.getElementById('statusFilterGroup'),
+  regionSelect: document.getElementById('regionSelect'),
   typeSelect: document.getElementById('typeSelect'),
   districtSelect: document.getElementById('districtSelect'),
   materialSelect: document.getElementById('materialSelect'),
   confessionSelect: document.getElementById('confessionSelect'),
   onlyPhotoCheck: document.getElementById('onlyPhotoCheck'),
+  only3dCheck: document.getElementById('only3dCheck'),
+  onlyHeritageCheck: document.getElementById('onlyHeritageCheck'),
   syncBoundsCheck: document.getElementById('syncBoundsCheck'),
   resetFiltersBtn: document.getElementById('resetFiltersBtn'),
   resultsCount: document.getElementById('resultsCount'),
@@ -64,6 +102,7 @@ const els = {
   closeDrawerBtn: document.getElementById('closeDrawerBtn'),
   copyShareBtn: document.getElementById('copyShareBtn'),
   drawerDistrict: document.getElementById('drawerDistrict'),
+  mediaTabs: document.getElementById('mediaTabs'),
   detailPhoto: document.getElementById('detailPhoto'),
   photoFallback: document.getElementById('photoFallback'),
   zoomPhotoBtn: document.getElementById('zoomPhotoBtn'),
@@ -94,14 +133,40 @@ const els = {
   aboutModal: document.getElementById('aboutModal'),
   lightboxModal: document.getElementById('lightboxModal'),
   lightboxImg: document.getElementById('lightboxImg'),
-  lightboxCaption: document.getElementById('lightboxCaption')
+  lightboxCaption: document.getElementById('lightboxCaption'),
+  openRouteBuilderBtn: document.getElementById('openRouteBuilderBtn'),
+  topRouteCount: document.getElementById('topRouteCount'),
+  sideRouteCount: document.getElementById('sideRouteCount'),
+  catalogView: document.getElementById('catalogView'),
+  routeView: document.getElementById('routeView'),
+  dwellSelect: document.getElementById('dwellSelect'),
+  routePlaceSelect: document.getElementById('routePlaceSelect'),
+  generatePlaceRouteBtn: document.getElementById('generatePlaceRouteBtn'),
+  routeIncludeLost: document.getElementById('routeIncludeLost'),
+  routeOnlyFeatured: document.getElementById('routeOnlyFeatured'),
+  curatedTourSelect: document.getElementById('curatedTourSelect'),
+  loadCuratedTourBtn: document.getElementById('loadCuratedTourBtn'),
+  routeSummary: document.getElementById('routeSummary'),
+  routeStopTotal: document.getElementById('routeStopTotal'),
+  routeDistTotal: document.getElementById('routeDistTotal'),
+  routeTravelTotal: document.getElementById('routeTravelTotal'),
+  routeFullTimeTotal: document.getElementById('routeFullTimeTotal'),
+  routeSourceNote: document.getElementById('routeSourceNote'),
+  routeStopsList: document.getElementById('routeStopsList'),
+  routeFooter: document.getElementById('routeFooter'),
+  optimizeRouteBtn: document.getElementById('optimizeRouteBtn'),
+  shareRouteBtn: document.getElementById('shareRouteBtn'),
+  clearRouteBtn: document.getElementById('clearRouteBtn'),
+  printRouteBtn: document.getElementById('printRouteBtn'),
+  exportGpxBtn: document.getElementById('exportGpxBtn'),
+  toggleRouteStopBtn: document.getElementById('toggleRouteStopBtn')
 };
 
-// Initialize Map
+// Initialize Map (centered on SZFO)
 const map = L.map('map', {
-  center: [63.4, 41.8],
-  zoom: 6,
-  minZoom: 5,
+  center: [61.5, 37.0],
+  zoom: 5,
+  minZoom: 4,
   maxZoom: 18,
   zoomControl: true
 });
@@ -136,44 +201,84 @@ const clusterGroup = L.markerClusterGroup({
 });
 map.addLayer(clusterGroup);
 
+const routeLayerGroup = L.layerGroup().addTo(map);
+
 let boundaryLayer = null;
+
+async function ensureRegionDetails(regionSlug) {
+  if (!regionSlug) return;
+  if (state.loadedRegions.has(regionSlug)) {
+    return state.loadedRegions.get(regionSlug);
+  }
+  const p = fetch(`./data/regions/${regionSlug}.json`)
+    .then(r => (r.ok ? r.json() : []))
+    .then(details => {
+      details.forEach(d => {
+        const target = state.objectsById.get(d.id);
+        if (target) {
+          Object.assign(target, d, { _detailed: true });
+        }
+      });
+    })
+    .catch(() => {});
+  state.loadedRegions.set(regionSlug, p);
+  return p;
+}
 
 async function init() {
   initEvents();
   initTheme();
 
   try {
-    const [objRes, bndRes] = await Promise.all([
-      fetch('./data/objects.json'),
-      fetch('./data/boundary.geojson').catch(() => null)
-    ]);
+    let idxRes = await fetch('./data/index.json');
+    let isTwoTier = true;
+    if (!idxRes.ok) {
+      idxRes = await fetch('./data/objects.json');
+      isTwoTier = false;
+    }
+    const bndRes = await fetch('./data/szfo_boundaries.geojson')
+      .then(r => (r.ok ? r : fetch('./data/boundary.geojson')))
+      .catch(() => null);
 
-    if (!objRes.ok) throw new Error('Не удалось загрузить базу объектов');
-    state.allObjects = await objRes.json();
+    if (!idxRes.ok) throw new Error('Не удалось загрузить базу объектов');
+    state.allObjects = await idxRes.json();
+    state.allObjects.forEach(o => {
+      if (!o.region) o.region = 'arkhangelsk';
+      if (!isTwoTier) o._detailed = true;
+      state.objectsById.set(o.id, o);
+    });
 
     if (bndRes && bndRes.ok) {
       const geojson = await bndRes.json();
       boundaryLayer = L.geoJSON(geojson, {
         style: {
           color: '#1d4e6b',
-          weight: 2,
-          dashArray: '6 4',
+          weight: 1.6,
+          dashArray: '5 4',
           fillColor: '#1d4e6b',
-          fillOpacity: 0.04
+          fillOpacity: 0.03
+        },
+        onEachFeature: (feat, layer) => {
+          if (feat.properties?.slug) {
+            state.regionLayers.set(feat.properties.slug, layer);
+          }
         },
         interactive: false
       }).addTo(map);
     }
 
+    populateRegions();
     populateDistricts();
+    populateRouteSelectors();
     updateTopStats();
     applyFilters();
+    restoreRouteFromUrlOrStorage();
 
     // Open deep-linked object if present in URL hash
     const hashMatch = window.location.hash.match(/object=([^&]+)/);
     if (hashMatch) {
       const targetId = decodeURIComponent(hashMatch[1]);
-      const found = state.allObjects.find(o => o.id === targetId);
+      const found = state.objectsById.get(targetId);
       if (found) selectObject(found, true);
     }
   } catch (err) {
@@ -182,9 +287,28 @@ async function init() {
   }
 }
 
-function populateDistricts() {
+function populateRegions() {
   const counts = {};
   state.allObjects.forEach(o => {
+    const r = o.region || 'arkhangelsk';
+    counts[r] = (counts[r] || 0) + 1;
+  });
+  Object.entries(counts)
+    .sort((a, b) => (REGION_NAMES[a[0]] || a[0]).localeCompare(REGION_NAMES[b[0]] || b[0], 'ru'))
+    .forEach(([slug, cnt]) => {
+      const opt = document.createElement('option');
+      opt.value = slug;
+      opt.textContent = `${REGION_NAMES[slug] || slug} (${cnt})`;
+      els.regionSelect.appendChild(opt);
+    });
+}
+
+function populateDistricts() {
+  const cur = els.districtSelect.value;
+  els.districtSelect.innerHTML = '<option value="all">Все районы и города</option>';
+  const counts = {};
+  state.allObjects.forEach(o => {
+    if (state.region !== 'all' && o.region !== state.region) return;
     const d = o.district || 'Прочие районы';
     counts[d] = (counts[d] || 0) + 1;
   });
@@ -194,6 +318,12 @@ function populateDistricts() {
     opt.textContent = `${d} (${counts[d]})`;
     els.districtSelect.appendChild(opt);
   });
+  if (counts[cur]) {
+    els.districtSelect.value = cur;
+  } else {
+    state.district = 'all';
+    els.districtSelect.value = 'all';
+  }
 }
 
 function updateTopStats() {
@@ -212,16 +342,19 @@ function applyFilters() {
   const bounds = state.syncBounds ? map.getBounds() : null;
 
   let list = state.allObjects.filter(o => {
+    if (state.region !== 'all' && o.region !== state.region) return false;
     if (state.status !== 'all' && o.status !== state.status) return false;
     if (state.type !== 'all' && o.type !== state.type) return false;
     if (state.district !== 'all' && o.district !== state.district) return false;
     if (state.material !== 'all' && o.material !== state.material) return false;
     if (state.confession !== 'all' && o.confession !== state.confession) return false;
     if (state.onlyPhoto && !o.image) return false;
+    if (state.only3d && !o.model3d) return false;
+    if (state.onlyHeritage && !o.heritage_rank) return false;
     if (bounds && !bounds.contains([o.lat, o.lon])) return false;
 
     if (q) {
-      const hay = `${o.name} ${o.settlement || ''} ${o.district || ''} ${o.history || ''} ${o.loss_reason || ''} ${o.altars || ''}`.toLowerCase();
+      const hay = `${o.name} ${o.settlement || ''} ${o.district || ''} ${REGION_NAMES[o.region] || ''} ${o.history || ''} ${o.loss_reason || ''} ${o.loss_category || ''} ${o.altars || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -231,11 +364,13 @@ function applyFilters() {
     list.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   } else if (state.sort === 'year_asc') {
     list.sort((a, b) => (a.year_num || 9999) - (b.year_num || 9999));
+  } else if (state.sort === 'heritage_first') {
+    list.sort((a, b) => ((b.heritage_rank || 0) - (a.heritage_rank || 0)) || ((b.featured ? 1 : 0) - (a.featured ? 1 : 0)) || ((b.model3d ? 1 : 0) - (a.model3d ? 1 : 0)) || a.name.localeCompare(b.name, 'ru'));
   } else if (state.sort === 'lost_first') {
     const order = { lost: 0, inactive: 1, active: 2 };
     list.sort((a, b) => (order[a.status] - order[b.status]) || ((b.featured ? 1 : 0) - (a.featured ? 1 : 0)));
   } else {
-    list.sort((a, b) => ((b.featured ? 1 : 0) - (a.featured ? 1 : 0)) || ((b.image ? 1 : 0) - (a.image ? 1 : 0)) || ((b.history?.length || 0) - (a.history?.length || 0)));
+    list.sort((a, b) => ((b.model3d ? 1 : 0) - (a.model3d ? 1 : 0)) || ((b.featured ? 1 : 0) - (a.featured ? 1 : 0)) || ((b.image ? 1 : 0) - (a.image ? 1 : 0)) || ((b.history?.length || 0) - (a.history?.length || 0)));
   }
 
   state.filtered = list;
@@ -310,18 +445,31 @@ function renderList(reset = false) {
 
     const subParts = [obj.settlement || obj.district, obj.year ? `${obj.year}` : null].filter(Boolean);
 
+    const inRoute = state.route.stops.some(s => s.id === obj.id);
+    const routeBtnHtml = obj.restricted
+      ? `<span class="badge badge-restricted" title="${escapeHtml(obj.restricted_note || 'Закрытая территория')}">🔒 Завод</span>`
+      : `<button class="card-route-btn${inRoute ? ' in-route' : ''}" data-route-add="${escapeHtml(obj.id)}" title="Добавить или убрать из маршрута">${inRoute ? '✓ В маршруте' : '+ Маршрут'}</button>`;
     card.innerHTML = `
       <div class="obj-thumb">${thumbHtml}</div>
       <div class="obj-info">
         <div class="obj-card-top">
           <span class="badge ${st.badge}">${escapeHtml(st.label)}</span>
+          ${obj.heritage ? `<span class="badge badge-heritage" title="Объект культурного наследия">${escapeHtml(obj.heritage)}</span>` : ''}
           ${obj.confession !== 'orthodox' ? `<span class="badge badge-faith">${escapeHtml(CONFESSION_LABELS[obj.confession] || obj.confession)}</span>` : ''}
-          <span class="badge badge-3d">3D</span>
+          ${obj.model3d ? '<span class="badge badge-3d">3D</span>' : ''}
+          ${routeBtnHtml}
         </div>
         <h3 class="obj-title">${escapeHtml(obj.name)}</h3>
         <div class="obj-sub">${escapeHtml(subParts.join(' · '))}</div>
       </div>
     `;
+    const rBtn = card.querySelector('.card-route-btn');
+    if (rBtn) {
+      rBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        toggleRouteStop(obj);
+      });
+    }
     card.addEventListener('click', () => selectObject(obj, true));
     frag.appendChild(card);
   });
@@ -337,12 +485,12 @@ function renderList(reset = false) {
   }
 }
 
-function selectObject(obj, flyTo = true) {
+async function selectObject(obj, flyTo = true) {
   const prevId = state.selectedId;
   state.selectedId = obj.id;
 
   if (prevId && state.markersById.has(prevId)) {
-    const prevObj = state.allObjects.find(x => x.id === prevId);
+    const prevObj = state.objectsById.get(prevId);
     if (prevObj) state.markersById.get(prevId).setIcon(makeMarkerIcon(prevObj, false));
   }
   if (state.markersById.has(obj.id)) {
@@ -364,11 +512,20 @@ function selectObject(obj, flyTo = true) {
   if (window.innerWidth <= 768) {
     els.sidebar.classList.remove('open');
   }
+
+  if (!obj._detailed && obj.region) {
+    await ensureRegionDetails(obj.region);
+    if (state.selectedId === obj.id) {
+      openDetailDrawer(obj);
+    }
+  }
 }
 
 function openDetailDrawer(obj) {
   els.detailDrawer.classList.remove('hidden');
-  els.drawerDistrict.textContent = obj.district || 'Архангельская область';
+  const regLabel = REGION_NAMES[obj.region] || '';
+  els.drawerDistrict.textContent = [regLabel, obj.district].filter(Boolean).join(' · ') || 'СЗФО';
+  updateDrawerRouteBtn(obj.id);
 
   // Status ribbon & badges
   const st = STATUS_META[obj.status] || STATUS_META.active;
@@ -386,10 +543,13 @@ function openDetailDrawer(obj) {
   if (obj.material && MATERIAL_LABELS[obj.material]) {
     badges.push(`<span class="badge badge-neutral">${escapeHtml(MATERIAL_LABELS[obj.material])}</span>`);
   }
+  if (obj.heritage) {
+    badges.push(`<span class="badge badge-heritage">${escapeHtml(obj.heritage)}</span>`);
+  }
   els.detailBadges.innerHTML = badges.join('');
 
   els.detailTitle.textContent = obj.name;
-  els.detailLocation.textContent = [obj.settlement, obj.district, obj.address].filter(Boolean).join(' · ');
+  els.detailLocation.textContent = [obj.settlement, obj.district, REGION_NAMES[obj.region], obj.address].filter(Boolean).join(' · ');
 
   // Photo & gallery
   const photos = (obj.photos && obj.photos.length) ? obj.photos : (obj.image ? [obj.image] : []);
@@ -437,6 +597,7 @@ function openDetailDrawer(obj) {
   // Metadata grid
   const metaItems = [];
   if (obj.year) metaItems.push(['Год постройки', obj.year]);
+  if (obj.heritage_full || obj.heritage) metaItems.push(['Охранный статус', obj.heritage_full || obj.heritage, true]);
   if (obj.style) metaItems.push(['Архитектурный стиль', obj.style]);
   if (obj.architect) metaItems.push(['Архитектор', obj.architect]);
   if (obj.altars) metaItems.push(['Престолы', obj.altars, true]);
@@ -462,10 +623,18 @@ function openDetailDrawer(obj) {
   links.push(`<a class="ext-link" href="https://yandex.ru/maps/?pt=${obj.lon},${obj.lat}&z=16&l=map" target="_blank" rel="noopener">Яндекс.Карты ↗</a>`);
   els.detailExternalLinks.innerHTML = links.join('');
 
-  // Update 3D Viewer
-  els.viewer3dCaption.textContent = `3D-реконструкция: ${MODEL3D_LABELS[obj.model3d] || 'Северный храм'}. Вращайте мышью или пальцем.`;
-  if (state.activeTab === 'model3d') {
-    ensure3DViewer(obj);
+  // Update 3D Viewer (show tab only when an individualized 3D model exists)
+  const has3d = Boolean(obj.model3d);
+  els.mediaTabs.classList.toggle('hidden', !has3d);
+  if (!has3d) {
+    switchMediaTab('photo');
+  } else {
+    els.viewer3dCaption.textContent = obj.model3d_desc
+      ? `3D-реконструкция: ${obj.model3d_desc}.`
+      : `3D-реконструкция: ${MODEL3D_LABELS[obj.model3d] || 'Архитектурная модель'}.`;
+    if (state.activeTab === 'model3d') {
+      ensure3DViewer(obj);
+    }
   }
 }
 
@@ -474,7 +643,10 @@ function setHeroPhoto(src, obj) {
     els.detailPhoto.classList.add('hidden');
     els.zoomPhotoBtn.classList.add('hidden');
     els.photoFallback.classList.remove('hidden');
-    els.photoFallback.innerHTML = `${getSilhouetteSvg(obj)}<span>Архивное или современное фото пока отсутствует в открытом каталоге.<br>Откройте вкладку «3D-модель» для объёмной реконструкции.</span>`;
+    const extraHint = obj.model3d
+      ? '<br>Откройте вкладку «3D-модель» для объёмной реконструкции.'
+      : '';
+    els.photoFallback.innerHTML = `${getSilhouetteSvg(obj)}<span>Архивное или современное фото пока отсутствует в открытом каталоге.${extraHint}</span>`;
     return;
   }
 
@@ -492,11 +664,11 @@ function ensure3DViewer(obj) {
   if (!state.viewer3d) {
     state.viewer3d = new Sacred3DViewer(els.viewer3dCanvas);
   }
-  const defaultMode = obj.status === 'lost' ? 'historical' : 'historical';
+  const defaultMode = 'historical';
   state.viewer3d.setMode(defaultMode);
   document.querySelectorAll('.v3d-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === defaultMode));
   state.viewer3d.loadObject(obj, true);
-  requestAnimationFrame(() => state.viewer3d.resize());
+  state.viewer3d.resume();
 }
 
 function switchMediaTab(tab) {
@@ -507,7 +679,9 @@ function switchMediaTab(tab) {
 
   if (tab === 'model3d' && state.selectedId) {
     const obj = state.allObjects.find(o => o.id === state.selectedId);
-    if (obj) ensure3DViewer(obj);
+    if (obj && obj.model3d) ensure3DViewer(obj);
+  } else if (state.viewer3d) {
+    state.viewer3d.pause();
   }
 }
 
@@ -516,16 +690,17 @@ function openStatsModal() {
   const active = state.allObjects.filter(o => o.status === 'active').length;
   const inactive = state.allObjects.filter(o => o.status === 'inactive').length;
   const lost = state.allObjects.filter(o => o.status === 'lost').length;
+  const heritage = state.allObjects.filter(o => (o.heritage_rank || 0) > 0).length;
   const wood = state.allObjects.filter(o => o.material === 'wood').length;
   const stone = state.allObjects.filter(o => o.material === 'stone').length;
 
-  const byDistrict = {};
+  const byRegion = {};
   const lossCauses = {};
   state.allObjects.forEach(o => {
-    const d = o.district || 'Прочие';
-    if (!byDistrict[d]) byDistrict[d] = { total: 0, lost: 0 };
-    byDistrict[d].total++;
-    if (o.status === 'lost') byDistrict[d].lost++;
+    const reg = REGION_NAMES[o.region] || o.region || 'Прочие';
+    if (!byRegion[reg]) byRegion[reg] = { total: 0, lost: 0 };
+    byRegion[reg].total++;
+    if (o.status === 'lost') byRegion[reg].lost++;
 
     if (o.status === 'lost') {
       const c = o.loss_category || 'Причина уточняется';
@@ -533,8 +708,8 @@ function openStatsModal() {
     }
   });
 
-  const topDistricts = Object.entries(byDistrict).sort((a, b) => b[1].total - a[1].total).slice(0, 10);
-  const maxD = topDistricts[0]?.[1].total || 1;
+  const topRegions = Object.entries(byRegion).sort((a, b) => b[1].total - a[1].total);
+  const maxD = topRegions[0]?.[1].total || 1;
   const topCauses = Object.entries(lossCauses).sort((a, b) => b[1] - a[1]);
   const maxC = topCauses[0]?.[1] || 1;
 
@@ -544,6 +719,7 @@ function openStatsModal() {
       <div class="stat-box"><div class="stat-box-val" style="color:var(--active)">${active}</div><div class="stat-box-lbl">Действующих</div></div>
       <div class="stat-box"><div class="stat-box-val" style="color:var(--inactive)">${inactive}</div><div class="stat-box-lbl">Недействующих / руин</div></div>
       <div class="stat-box"><div class="stat-box-val" style="color:var(--lost)">${lost}</div><div class="stat-box-lbl">Утраченных памятников</div></div>
+      <div class="stat-box"><div class="stat-box-val" style="color:#6d4c00">${heritage}</div><div class="stat-box-lbl">Культурное наследие (ОКН)</div></div>
       <div class="stat-box"><div class="stat-box-val">${wood}</div><div class="stat-box-lbl">Деревянное зодчество</div></div>
       <div class="stat-box"><div class="stat-box-val">${stone}</div><div class="stat-box-lbl">Камень и кирпич</div></div>
     </div>
@@ -559,9 +735,9 @@ function openStatsModal() {
       `).join('')}
     </div>
 
-    <h3>Топ-10 районов и городов по числу объектов (красным — утрачено)</h3>
+    <h3>По субъектам СЗФО (в скобках — утрачено)</h3>
     <div class="bar-chart">
-      ${topDistricts.map(([d, st]) => `
+      ${topRegions.map(([d, st]) => `
         <div class="bar-row">
           <span>${escapeHtml(d)}</span>
           <div class="bar-track" title="Всего: ${st.total}, утрачено: ${st.lost}">
@@ -610,19 +786,42 @@ function initEvents() {
     });
   });
 
+  els.regionSelect.addEventListener('change', () => {
+    state.region = els.regionSelect.value;
+    populateDistricts();
+    applyFilters();
+    if (state.region !== 'all' && state.regionLayers.has(state.region)) {
+      map.fitBounds(state.regionLayers.get(state.region).getBounds(), { padding: [24, 24] });
+    } else if (state.region === 'all' && boundaryLayer) {
+      map.fitBounds(boundaryLayer.getBounds(), { padding: [20, 20] });
+    }
+  });
   els.typeSelect.addEventListener('change', () => { state.type = els.typeSelect.value; applyFilters(); });
   els.districtSelect.addEventListener('change', () => { state.district = els.districtSelect.value; applyFilters(); });
   els.materialSelect.addEventListener('change', () => { state.material = els.materialSelect.value; applyFilters(); });
   els.confessionSelect.addEventListener('change', () => { state.confession = els.confessionSelect.value; applyFilters(); });
   els.onlyPhotoCheck.addEventListener('change', () => { state.onlyPhoto = els.onlyPhotoCheck.checked; applyFilters(); });
+  els.only3dCheck.addEventListener('change', () => { state.only3d = els.only3dCheck.checked; applyFilters(); });
+  if (els.onlyHeritageCheck) {
+    els.onlyHeritageCheck.addEventListener('change', () => { state.onlyHeritage = els.onlyHeritageCheck.checked; applyFilters(); });
+  }
   els.syncBoundsCheck.addEventListener('change', () => { state.syncBounds = els.syncBoundsCheck.checked; applyFilters(); });
   els.sortSelect.addEventListener('change', () => { state.sort = els.sortSelect.value; applyFilters(); });
+
+  window.addEventListener('hashchange', () => {
+    const hm = window.location.hash.match(/object=([^&]+)/);
+    if (hm) {
+      const found = state.allObjects.find(o => o.id === decodeURIComponent(hm[1]));
+      if (found) selectObject(found, true);
+    }
+  });
 
   map.on('moveend', () => {
     if (state.syncBounds) applyFilters();
   });
 
   els.resetFiltersBtn.addEventListener('click', () => {
+    state.region = 'all';
     state.status = 'all';
     state.type = 'all';
     state.district = 'all';
@@ -630,13 +829,19 @@ function initEvents() {
     state.confession = 'all';
     state.search = '';
     state.onlyPhoto = false;
+    state.only3d = false;
+    state.onlyHeritage = false;
     state.syncBounds = false;
+    els.regionSelect.value = 'all';
+    populateDistricts();
     els.searchInput.value = '';
     els.typeSelect.value = 'all';
     els.districtSelect.value = 'all';
     els.materialSelect.value = 'all';
     els.confessionSelect.value = 'all';
     els.onlyPhotoCheck.checked = false;
+    els.only3dCheck.checked = false;
+    if (els.onlyHeritageCheck) els.onlyHeritageCheck.checked = false;
     els.syncBoundsCheck.checked = false;
     els.statusFilterGroup.querySelectorAll('.pill').forEach(b => b.classList.toggle('active', b.dataset.status === 'all'));
     applyFilters();
@@ -657,7 +862,7 @@ function initEvents() {
     if (boundaryLayer) {
       map.fitBounds(boundaryLayer.getBounds(), { padding: [20, 20] });
     } else {
-      map.fitBounds(ARK_BOUNDS);
+      map.fitBounds(SZFO_BOUNDS);
     }
   });
 
@@ -668,6 +873,7 @@ function initEvents() {
 
   els.closeDrawerBtn.addEventListener('click', () => {
     els.detailDrawer.classList.add('hidden');
+    if (state.viewer3d) state.viewer3d.pause();
     window.history.replaceState(null, '', '#');
   });
 
@@ -732,6 +938,393 @@ function initEvents() {
       if (e.target === modal) modal.classList.add('hidden');
     });
   });
+
+  // Route Builder Events
+  els.openRouteBuilderBtn.addEventListener('click', () => {
+    switchSidebarView('route');
+    els.sidebar.classList.add('open');
+  });
+
+  document.querySelectorAll('.sidebar-mode-tab').forEach(btn => {
+    btn.addEventListener('click', () => switchSidebarView(btn.dataset.sideview));
+  });
+
+  document.querySelectorAll('.route-mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.route-mode-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.route.mode = btn.dataset.rmode;
+      rebuildRoute(false);
+    });
+  });
+
+  els.dwellSelect.addEventListener('change', () => {
+    state.route.dwellMin = Number(els.dwellSelect.value) || 20;
+    renderRouteSummary();
+    saveRouteToStorage();
+  });
+
+  els.toggleRouteStopBtn.addEventListener('click', () => {
+    const obj = state.allObjects.find(o => o.id === state.selectedId);
+    if (obj) toggleRouteStop(obj);
+  });
+
+  els.generatePlaceRouteBtn.addEventListener('click', generatePlaceRoute);
+
+  els.loadCuratedTourBtn.addEventListener('click', () => {
+    const tid = els.curatedTourSelect.value;
+    const tour = CURATED_TOURS.find(t => t.id === tid);
+    if (!tour) return;
+    const stops = tour.ids.map(id => state.allObjects.find(o => o.id === id)).filter(Boolean);
+    if (!stops.length) return;
+    state.route.mode = tour.mode;
+    document.querySelectorAll('.route-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.rmode === tour.mode));
+    state.route.stops = stops;
+    rebuildRoute(true);
+  });
+
+  els.optimizeRouteBtn.addEventListener('click', () => {
+    if (state.route.stops.length < 3) return;
+    state.route.stops = optimizeStopsOrder(state.route.stops);
+    rebuildRoute(false);
+  });
+
+  els.clearRouteBtn.addEventListener('click', () => {
+    state.route.stops = [];
+    rebuildRoute(false);
+  });
+
+  els.shareRouteBtn.addEventListener('click', () => {
+    if (!state.route.stops.length) return;
+    const ids = state.route.stops.map(s => s.id).join(',');
+    const url = `${window.location.origin}${window.location.pathname}#route=${state.route.mode}:${encodeURIComponent(ids)}`;
+    window.history.replaceState(null, '', `#route=${state.route.mode}:${encodeURIComponent(ids)}`);
+    navigator.clipboard?.writeText(url);
+    els.shareRouteBtn.textContent = '✓ Скопировано';
+    setTimeout(() => { els.shareRouteBtn.textContent = '🔗 Ссылка'; }, 1500);
+  });
+
+  els.printRouteBtn.addEventListener('click', async () => {
+    if (!state.route.stops.length) return;
+    const regions = [...new Set(state.route.stops.map(s => s.region).filter(Boolean))];
+    await Promise.all(regions.map(ensureRegionDetails));
+    openPrintableExcursion(state.route.stops, state.route.mode, state.route.dwellMin, state.route.stats);
+  });
+
+  els.exportGpxBtn.addEventListener('click', () => {
+    if (!state.route.stops.length) return;
+    exportRouteGPX(state.route.stops, state.route.mode, 'Экскурсия по Северо-Западу России');
+  });
+}
+
+function populateRouteSelectors() {
+  // Cities / settlements (>= 2 objects) + Districts
+  const cityCounts = {};
+  const distCounts = {};
+  state.allObjects.forEach(o => {
+    if (o.settlement) {
+      const cleanS = o.settlement.split('(')[0].trim();
+      if (cleanS && cleanS !== 'Монастырь' && !cleanS.startsWith('Неизвест')) {
+        cityCounts[cleanS] = (cityCounts[cleanS] || 0) + 1;
+      }
+    }
+    if (o.district) {
+      distCounts[o.district] = (distCounts[o.district] || 0) + 1;
+    }
+  });
+
+  const topCities = Object.entries(cityCounts)
+    .filter(([, c]) => c >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 120);
+
+  const ogCity = document.createElement('optgroup');
+  ogCity.label = 'Города и сёла';
+  topCities.forEach(([name, c]) => {
+    const opt = document.createElement('option');
+    opt.value = `city:${name}`;
+    opt.textContent = `${name} (${c})`;
+    ogCity.appendChild(opt);
+  });
+  els.routePlaceSelect.appendChild(ogCity);
+
+  const ogDist = document.createElement('optgroup');
+  ogDist.label = 'Районы целиком (автобусные)';
+  Object.entries(distCounts).sort((a, b) => a[0].localeCompare(b[0], 'ru')).forEach(([name, c]) => {
+    const opt = document.createElement('option');
+    opt.value = `dist:${name}`;
+    opt.textContent = `${name} (${c})`;
+    ogDist.appendChild(opt);
+  });
+  els.routePlaceSelect.appendChild(ogDist);
+
+  CURATED_TOURS.forEach(t => {
+    const opt = document.createElement('option');
+    opt.value = t.id;
+    opt.textContent = t.title;
+    els.curatedTourSelect.appendChild(opt);
+  });
+}
+
+function switchSidebarView(view) {
+  state.route.sideView = view;
+  document.querySelectorAll('.sidebar-mode-tab').forEach(b => b.classList.toggle('active', b.dataset.sideview === view));
+  els.catalogView.classList.toggle('hidden', view !== 'catalog');
+  els.routeView.classList.toggle('hidden', view !== 'route');
+}
+
+function updateRouteBadges() {
+  const n = state.route.stops.length;
+  els.topRouteCount.textContent = n;
+  els.sideRouteCount.textContent = n;
+  document.querySelectorAll('.card-route-btn').forEach(btn => {
+    const inR = state.route.stops.some(s => s.id === btn.dataset.routeAdd);
+    btn.classList.toggle('in-route', inR);
+    btn.textContent = inR ? '✓ В маршруте' : '+ Маршрут';
+  });
+  if (state.selectedId) updateDrawerRouteBtn(state.selectedId);
+}
+
+function updateDrawerRouteBtn(id) {
+  const obj = state.allObjects.find(o => o.id === id);
+  if (obj?.restricted) {
+    els.toggleRouteStopBtn.disabled = true;
+    els.toggleRouteStopBtn.classList.remove('in-route');
+    els.toggleRouteStopBtn.textContent = '🔒 Режимная территория';
+    els.toggleRouteStopBtn.title = obj.restricted_note || 'Объект на закрытой территории завода, недоступен для маршрутов';
+    return;
+  }
+  els.toggleRouteStopBtn.disabled = false;
+  els.toggleRouteStopBtn.title = 'Добавить или убрать объект из экскурсионного маршрута';
+  const inR = state.route.stops.some(s => s.id === id);
+  els.toggleRouteStopBtn.classList.toggle('in-route', inR);
+  els.toggleRouteStopBtn.textContent = inR ? '✓ В маршруте' : '+ В маршрут';
+}
+
+function toggleRouteStop(obj) {
+  if (obj.restricted) return;
+  const idx = state.route.stops.findIndex(s => s.id === obj.id);
+  if (idx >= 0) {
+    state.route.stops.splice(idx, 1);
+  } else {
+    state.route.stops.push(obj);
+  }
+  rebuildRoute(false);
+}
+
+function generatePlaceRoute() {
+  const val = els.routePlaceSelect.value;
+  if (!val) return;
+  const includeLost = els.routeIncludeLost.checked;
+  const onlyFeatured = els.routeOnlyFeatured.checked;
+
+  let candidates = state.allObjects.filter(o => {
+    if (o.restricted) return false;
+    if (!includeLost && o.status === 'lost') return false;
+    if (onlyFeatured && !o.featured) return false;
+    if (val.startsWith('city:')) {
+      const target = val.slice(5);
+      return (o.settlement || '').split('(')[0].trim() === target;
+    }
+    return o.district === val.slice(5);
+  });
+
+  // Sort by significance & cap at 12 stops so route stays practical
+  candidates.sort((a, b) =>
+    ((b.model3d ? 1 : 0) - (a.model3d ? 1 : 0)) ||
+    ((b.featured ? 1 : 0) - (a.featured ? 1 : 0)) ||
+    ((b.image ? 1 : 0) - (a.image ? 1 : 0)) ||
+    ((b.history?.length || 0) - (a.history?.length || 0))
+  );
+
+  const maxStops = state.route.mode === 'foot' ? 10 : 12;
+  const picked = candidates.slice(0, maxStops);
+  if (!picked.length) {
+    alert('Для выбранных условий не найдено подходящих объектов. Попробуйте снять галочку «Только знаковые» или включить утраченные.');
+    return;
+  }
+  state.route.stops = optimizeStopsOrder(picked);
+  rebuildRoute(true);
+}
+
+async function rebuildRoute(fitMap = false) {
+  updateRouteBadges();
+  saveRouteToStorage();
+  renderRouteStops();
+
+  const stops = state.route.stops;
+  if (stops.length === 0) {
+    state.route.stats = { distanceKm: 0, travelMin: 0, legs: [], isFallback: false };
+    els.routeSummary.classList.add('hidden');
+    els.routeFooter.classList.add('hidden');
+    routeLayerGroup.clearLayers();
+    return;
+  }
+
+  els.routeSummary.classList.remove('hidden');
+  els.routeFooter.classList.remove('hidden');
+
+  const stats = await computeRouteGeometry(stops, state.route.mode);
+  // Guard against race if stops changed while awaiting OSRM
+  if (state.route.stops !== stops && state.route.stops.length !== stops.length) return;
+
+  state.route.stats = stats;
+  renderRouteSummary();
+  renderRouteStops();
+  drawRouteOnMap(stops, stats.coordinates, fitMap);
+}
+
+function renderRouteSummary() {
+  const stops = state.route.stops;
+  const stats = state.route.stats;
+  const fullMin = stats.travelMin + stops.length * state.route.dwellMin;
+  els.routeStopTotal.textContent = stops.length;
+  els.routeDistTotal.textContent = `${stats.distanceKm.toFixed(1)} км`;
+  els.routeTravelTotal.textContent = formatDuration(stats.travelMin);
+  els.routeFullTimeTotal.textContent = formatDuration(fullMin);
+  els.routeSourceNote.textContent = stops.length < 2
+    ? 'Добавьте ещё хотя бы 1 точку для расчёта пути'
+    : (stats.isFallback ? 'Оценка по прямой с дорожным коэффициентом' : 'Маршрут построен по дорогам OpenStreetMap (OSRM)');
+}
+
+function renderRouteStops() {
+  const stops = state.route.stops;
+  if (!stops.length) {
+    els.routeStopsList.innerHTML = `<div class="loading-skeleton">Маршрут пока пуст.<br /><br />Нажмите <strong>«+ В маршрут»</strong> в карточке любого объекта или выберите город / село выше, чтобы составить пешую или автобусную экскурсию.</div>`;
+    return;
+  }
+
+  const legs = state.route.stats.legs || [];
+  const frag = document.createDocumentFragment();
+
+  stops.forEach((s, idx) => {
+    const item = document.createElement('div');
+    item.className = 'route-stop-card';
+    const st = STATUS_META[s.status]?.label || '';
+    item.innerHTML = `
+      <span class="route-stop-num">${idx + 1}</span>
+      <div class="route-stop-info">
+        <div class="route-stop-title">${escapeHtml(s.name)}</div>
+        <div class="route-stop-sub">${escapeHtml([st, s.settlement || s.district, s.year].filter(Boolean).join(' · '))}</div>
+      </div>
+      <div class="route-stop-actions">
+        <button data-act="up" title="Выше" ${idx === 0 ? 'disabled' : ''}>↑</button>
+        <button data-act="down" title="Ниже" ${idx === stops.length - 1 ? 'disabled' : ''}>↓</button>
+        <button data-act="del" title="Удалить">✕</button>
+      </div>
+    `;
+    item.addEventListener('click', e => {
+      const act = e.target.dataset?.act;
+      if (act === 'up' && idx > 0) {
+        [stops[idx - 1], stops[idx]] = [stops[idx], stops[idx - 1]];
+        rebuildRoute(false);
+        return;
+      }
+      if (act === 'down' && idx < stops.length - 1) {
+        [stops[idx + 1], stops[idx]] = [stops[idx], stops[idx + 1]];
+        rebuildRoute(false);
+        return;
+      }
+      if (act === 'del') {
+        stops.splice(idx, 1);
+        rebuildRoute(false);
+        return;
+      }
+      selectObject(s, true);
+    });
+    frag.appendChild(item);
+
+    if (idx < stops.length - 1 && legs[idx]) {
+      const legEl = document.createElement('div');
+      legEl.className = 'route-leg-pill';
+      const dKm = legs[idx].distanceKm;
+      const distTxt = dKm < 0.2 ? `${Math.max(10, Math.round(dKm * 1000))} м` : `${dKm.toFixed(1)} км`;
+      legEl.textContent = `${state.route.mode === 'foot' ? '🚶' : '🚌'} ${distTxt} · ${formatDuration(Math.max(1, legs[idx].durationMin))}`;
+      frag.appendChild(legEl);
+    }
+  });
+
+  els.routeStopsList.innerHTML = '';
+  els.routeStopsList.appendChild(frag);
+}
+
+function drawRouteOnMap(stops, coords, fitMap) {
+  routeLayerGroup.clearLayers();
+  if (!stops.length) return;
+
+  if (coords.length >= 2) {
+    const isFoot = state.route.mode === 'foot';
+    L.polyline(coords, {
+      color: isFoot ? '#0f766e' : '#1d4ed8',
+      weight: isFoot ? 4 : 5,
+      opacity: 0.88,
+      dashArray: isFoot ? '7 7' : null
+    }).addTo(routeLayerGroup);
+  }
+
+  stops.forEach((s, idx) => {
+    const m = L.marker([s.lat, s.lon], {
+      icon: L.divIcon({
+        className: '',
+        html: `<div class="route-map-pin">${idx + 1}</div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13]
+      }),
+      zIndexOffset: 1000
+    });
+    m.bindTooltip(`<strong>${idx + 1}. ${escapeHtml(s.name)}</strong>`, { direction: 'top', offset: [0, -10] });
+    m.on('click', () => selectObject(s, false));
+    m.addTo(routeLayerGroup);
+  });
+
+  if (fitMap) {
+    const bounds = L.latLngBounds(stops.map(s => [s.lat, s.lon]));
+    map.fitBounds(bounds, { padding: [55, 55], maxZoom: 16 });
+  }
+}
+
+function saveRouteToStorage() {
+  try {
+    localStorage.setItem('ark_route_v1', JSON.stringify({
+      mode: state.route.mode,
+      dwellMin: state.route.dwellMin,
+      ids: state.route.stops.map(s => s.id)
+    }));
+  } catch { /* ignore */ }
+}
+
+function restoreRouteFromUrlOrStorage() {
+  const routeHash = window.location.hash.match(/route=(foot|bus):([^&]+)/);
+  if (routeHash) {
+    const mode = routeHash[1];
+    const ids = decodeURIComponent(routeHash[2]).split(',').filter(Boolean);
+    const stops = ids.map(id => state.allObjects.find(o => o.id === id)).filter(o => o && !o.restricted);
+    if (stops.length) {
+      state.route.mode = mode;
+      document.querySelectorAll('.route-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.rmode === mode));
+      state.route.stops = stops;
+      switchSidebarView('route');
+      rebuildRoute(true);
+      return;
+    }
+  }
+  try {
+    const raw = localStorage.getItem('ark_route_v1');
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved.mode) {
+      state.route.mode = saved.mode;
+      document.querySelectorAll('.route-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.rmode === saved.mode));
+    }
+    if (saved.dwellMin) {
+      state.route.dwellMin = saved.dwellMin;
+      els.dwellSelect.value = String(saved.dwellMin);
+    }
+    if (Array.isArray(saved.ids) && saved.ids.length) {
+      state.route.stops = saved.ids.map(id => state.allObjects.find(o => o.id === id)).filter(o => o && !o.restricted);
+      rebuildRoute(false);
+    }
+  } catch { /* ignore */ }
 }
 
 init();
