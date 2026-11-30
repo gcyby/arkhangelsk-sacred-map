@@ -75,6 +75,12 @@ html, body {
   align-items: center;
   gap: 12px;
   min-width: 0;
+  flex: 1 1 auto;
+}
+
+.brand-text {
+  min-width: 0;
+  overflow: hidden;
 }
 
 .brand-emblem {
@@ -91,9 +97,9 @@ html, body {
 .brand-title {
   margin: 0;
   font-family: 'Cormorant Garamond', Georgia, serif;
-  font-size: 1.32rem;
+  font-size: clamp(1.06rem, 1.35vw, 1.32rem);
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -102,6 +108,7 @@ html, body {
 .brand-subtitle {
   margin: 2px 0 0;
   font-size: 0.74rem;
+  line-height: 1.25;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -112,6 +119,7 @@ html, body {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .stat-pill {
@@ -1380,7 +1388,16 @@ html[data-theme="dark"] .badge-heritage { color: #fbbf24; }
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
 }
 
+.leaflet-attribution-flag {
+  display: none !important;
+}
+
 .mobile-only { display: none; }
+
+@media (max-width: 1240px) {
+  .brand-subtitle { display: none; }
+  .stat-pill { padding: 4px 8px; font-size: 0.74rem; }
+}
 
 @media (max-width: 1024px) {
   .topbar-stats { display: none; }

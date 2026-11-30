@@ -8,8 +8,8 @@ import {
   pluralObjects,
   getMarkerSymbol,
   getSilhouetteSvg
-} from './utils.js';
-import { Sacred3DViewer } from './viewer3d.js';
+} from './utils.js?v=20261130-3';
+import { Sacred3DViewer } from './viewer3d.js?v=20261130-3';
 import {
   CURATED_TOURS,
   optimizeStopsOrder,
@@ -17,7 +17,9 @@ import {
   exportRouteGPX,
   openPrintableExcursion,
   formatDuration
-} from './router.js';
+} from './router.js?v=20261130-3';
+
+const DATA_VERSION = '20261130-3';
 
 const SZFO_BOUNDS = [[54.3, 19.6], [70.0, 66.2]];
 
@@ -171,6 +173,10 @@ const map = L.map('map', {
   zoomControl: true
 });
 
+if (map.attributionControl) {
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com" title="Leaflet">Leaflet</a>');
+}
+
 const baseLayers = {
   osm: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; OpenStreetMap contributors',
@@ -210,7 +216,7 @@ async function ensureRegionDetails(regionSlug) {
   if (state.loadedRegions.has(regionSlug)) {
     return state.loadedRegions.get(regionSlug);
   }
-  const p = fetch(`./data/regions/${regionSlug}.json`)
+  const p = fetch(`./data/regions/${regionSlug}.json?v=${DATA_VERSION}`)
     .then(r => (r.ok ? r.json() : []))
     .then(details => {
       details.forEach(d => {
@@ -230,21 +236,18 @@ async function init() {
   initTheme();
 
   try {
-    let idxRes = await fetch('./data/index.json');
-    let isTwoTier = true;
+    let idxRes = await fetch(`./data/index.json?v=${DATA_VERSION}`);
     if (!idxRes.ok) {
-      idxRes = await fetch('./data/objects.json');
-      isTwoTier = false;
+      idxRes = await fetch(`./data/index.json?v=${DATA_VERSION}&t=${Date.now()}`, { cache: 'reload' });
     }
-    const bndRes = await fetch('./data/szfo_boundaries.geojson')
-      .then(r => (r.ok ? r : fetch('./data/boundary.geojson')))
+    const bndRes = await fetch(`./data/szfo_boundaries.geojson?v=${DATA_VERSION}`)
+      .then(r => (r.ok ? r : fetch(`./data/szfo_boundaries.geojson?v=${DATA_VERSION}&t=${Date.now()}`, { cache: 'reload' })))
       .catch(() => null);
 
     if (!idxRes.ok) throw new Error('Не удалось загрузить базу объектов');
     state.allObjects = await idxRes.json();
     state.allObjects.forEach(o => {
       if (!o.region) o.region = 'arkhangelsk';
-      if (!isTwoTier) o._detailed = true;
       state.objectsById.set(o.id, o);
     });
 
