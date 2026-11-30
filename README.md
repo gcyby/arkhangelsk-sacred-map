@@ -13,23 +13,6 @@
   - Отдельный блок **«Почему объект утрачен / не действует»** для разрушенных и закрытых памятников.
 - **Аналитика и статистика**: распределение объектов по районам и основным причинам утраты.
 
-## Публикация на GitHub Pages
-
-Проект полностью статичен и не требует сборки (`npm` / `webpack` не нужны):
-
-1. Создайте репозиторий на GitHub и загрузите содержимое этой папки:
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial commit: Arkhangelsk sacred heritage map"
-   git branch -M main
-   git remote add origin https://github.com/<USERNAME>/<REPO>.git
-   git push -u origin main
-   ```
-2. В настройках репозитория откройте **Settings → Pages**.
-3. В разделе **Build and deployment** выберите **Deploy from a branch**, ветка `main`, папка `/ (root)`.
-4. Через 1–2 минуты сайт будет доступен по адресу `https://<USERNAME>.github.io/<REPO>/`.
-
 ## Локальный запуск
 
 Поскольку сайт загружает JSON и ES-модули через `fetch`, запускайте его через любой локальный HTTP-сервер:
