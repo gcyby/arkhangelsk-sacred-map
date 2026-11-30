@@ -1,6 +1,8 @@
 export const STATUS_META = {
   active: { label: 'Действующий', ribbon: 'ribbon-active', badge: 'badge-active', dot: 'dot-active' },
-  inactive: { label: 'Недействующий / Руины', ribbon: 'ribbon-inactive', badge: 'badge-inactive', dot: 'dot-inactive' },
+  restoring: { label: 'Восстанавливается', ribbon: 'ribbon-restoring', badge: 'badge-restoring', dot: 'dot-restoring' },
+  inactive: { label: 'Не действует', ribbon: 'ribbon-inactive', badge: 'badge-inactive', dot: 'dot-inactive' },
+  ruins: { label: 'Руины', ribbon: 'ribbon-ruins', badge: 'badge-ruins', dot: 'dot-ruins' },
   lost: { label: 'Утрачен', ribbon: 'ribbon-lost', badge: 'badge-lost', dot: 'dot-lost' }
 };
 
@@ -88,8 +90,18 @@ export function getMarkerSymbol(obj) {
 
 export function getSilhouetteSvg(obj) {
   const isWood = obj.material === 'wood';
-  const stroke = obj.status === 'lost' ? '#b91c1c' : (isWood ? '#8b5e34' : '#1d4e6b');
-  const fill = obj.status === 'lost' ? 'rgba(185,28,28,0.08)' : 'rgba(29,78,107,0.08)';
+  const stroke = obj.status === 'lost'
+    ? '#b91c1c'
+    : obj.status === 'ruins'
+      ? '#57534e'
+      : obj.status === 'restoring'
+        ? '#0284c7'
+        : (isWood ? '#8b5e34' : '#1d4e6b');
+  const fill = obj.status === 'lost'
+    ? 'rgba(185,28,28,0.08)'
+    : obj.status === 'restoring'
+      ? 'rgba(2,132,199,0.08)'
+      : 'rgba(29,78,107,0.08)';
   if (obj.model3d === 'mosque') {
     return `<svg viewBox="0 0 120 90" width="96" height="72" fill="none" stroke="${stroke}" stroke-width="2">
       <path d="M22 76V46H78V76M22 46C22 36 38 28 50 28C62 28 78 36 78 46" fill="${fill}"/>

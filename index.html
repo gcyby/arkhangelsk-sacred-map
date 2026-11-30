@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Религиозное наследие Северо-Запада России (СЗФО) — Интерактивная карта, маршруты и 3D-реконструкции</title>
   <meta name="description" content="Интерактивная карта действующих и утраченных религиозных объектов всех 11 регионов Северо-Западного федерального округа: храмы, часовни, монастыри, кирхи, мечети, костёлы, синагоги и дацан. Исторические карточки, причины утраты, конструктор экскурсий и 3D-модели." />
+  <meta name="author" content="Артём Высоцкий" />
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -16,7 +17,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=20261130-3" />
+  <link rel="stylesheet" href="./css/styles.css?v=20261130-8" />
 
   <!-- Import map for Three.js ES modules (GitHub Pages compatible, zero build) -->
   <script type="importmap">
@@ -59,10 +60,20 @@
         <span class="stat-num" id="statActive">—</span>
         <span class="stat-lbl">Действ.</span>
       </div>
-      <div class="stat-pill stat-inactive" title="Недействующие, руинированные или восстанавливаемые">
+      <div class="stat-pill stat-restoring" title="Объекты в процессе восстановления или реставрации">
+        <span class="stat-dot dot-restoring"></span>
+        <span class="stat-num" id="statRestoring">—</span>
+        <span class="stat-lbl">Восст.</span>
+      </div>
+      <div class="stat-pill stat-inactive" title="Недействующие или закрытые объекты (целые здания)">
         <span class="stat-dot dot-inactive"></span>
         <span class="stat-num" id="statInactive">—</span>
         <span class="stat-lbl">Недейств.</span>
+      </div>
+      <div class="stat-pill stat-ruins" title="Руинированные или аварийные объекты">
+        <span class="stat-dot dot-ruins"></span>
+        <span class="stat-num" id="statRuins">—</span>
+        <span class="stat-lbl">Руины</span>
       </div>
       <div class="stat-pill stat-lost" title="Полностью утраченные / разрушенные памятники">
         <span class="stat-dot dot-lost"></span>
@@ -112,7 +123,9 @@
         <div class="filter-pills" id="statusFilterGroup" role="group" aria-label="Фильтр по статусу">
           <button class="pill active" data-status="all">Все</button>
           <button class="pill" data-status="active"><span class="dot dot-active"></span>Действующие</button>
-          <button class="pill" data-status="inactive"><span class="dot dot-inactive"></span>Недействующие</button>
+          <button class="pill" data-status="restoring"><span class="dot dot-restoring"></span>Восстанавливаются</button>
+          <button class="pill" data-status="inactive"><span class="dot dot-inactive"></span>Не действуют</button>
+          <button class="pill" data-status="ruins"><span class="dot dot-ruins"></span>Руины</button>
           <button class="pill" data-status="lost"><span class="dot dot-lost"></span>Утраченные</button>
         </div>
 
@@ -167,8 +180,28 @@
               <option value="catholic">Католицизм</option>
               <option value="judaism">Иудаизм</option>
               <option value="buddhism">Буддизм</option>
+              <option value="other_faith">Прочие общины</option>
             </select>
           </label>
+        </div>
+
+        <div class="year-range-box">
+          <div class="year-range-head">
+            <span class="year-range-title">Период постройки</span>
+            <span class="year-range-val" id="yearRangeLabel">Все годы (1045–2026)</span>
+          </div>
+          <div class="dual-range">
+            <div class="dual-range-track"></div>
+            <div class="dual-range-fill" id="yearRangeFill"></div>
+            <input type="range" id="yearMinInput" min="1045" max="2026" value="1045" step="1" aria-label="Год постройки от" />
+            <input type="range" id="yearMaxInput" min="1045" max="2026" value="2026" step="1" aria-label="Год постройки до" />
+          </div>
+          <div class="year-presets">
+            <button type="button" class="year-preset-btn" data-ymin="1045" data-ymax="1700">До 1700</button>
+            <button type="button" class="year-preset-btn" data-ymin="1701" data-ymax="1800">XVIII в.</button>
+            <button type="button" class="year-preset-btn" data-ymin="1801" data-ymax="1917">XIX – 1917</button>
+            <button type="button" class="year-preset-btn" data-ymin="1990" data-ymax="2026">После 1990</button>
+          </div>
         </div>
 
         <div class="filter-toggles">
@@ -310,7 +343,9 @@
         <div class="legend-title">Обозначения</div>
         <div class="legend-items">
           <span><i class="legend-dot dot-active"></i>Действующий</span>
-          <span><i class="legend-dot dot-inactive"></i>Недейств. / Руины</span>
+          <span><i class="legend-dot dot-restoring"></i>Восстанавливается</span>
+          <span><i class="legend-dot dot-inactive"></i>Не действует</span>
+          <span><i class="legend-dot dot-ruins"></i>Руины</span>
           <span><i class="legend-dot dot-lost"></i>Утраченный</span>
           <span><i class="legend-dot dot-faith"></i>Иноверческий / Старообр.</span>
         </div>
@@ -388,7 +423,7 @@
           <div class="loss-callout hidden" id="lossCallout">
             <div class="loss-callout-header">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-              <span>Почему объект утрачен / не действует</span>
+              <span id="lossCalloutTitle">Почему объект утрачен / не действует</span>
             </div>
             <div class="loss-callout-meta" id="lossReasonMeta"></div>
             <p class="loss-callout-text" id="lossReasonText"></p>
@@ -445,7 +480,9 @@
           <li><strong>Конструктор экскурсий</strong> — составление пеших и автобусных маршрутов по городам и сёлам с печатным маршрутным листом и экспортом в GPX.</li>
         </ul>
         <h4>Источники данных:</h4>
-        <p>Открытые данные Викиданных (Wikidata), Википедии, OpenStreetMap и Народного каталога православной архитектуры (sobory.ru). Сайт полностью статичен и готов к публикации на GitHub Pages.</p>
+        <p>Открытые данные Викиданных (Wikidata), Википедии, OpenStreetMap и Народного каталога православной архитектуры (sobory.ru).</p>
+        <h4>Автор и обратная связь:</h4>
+        <p><strong>Артём Высоцкий</strong> · Почта: <a href="mailto:vysockij.a@edu.narfu.ru">vysockij.a@edu.narfu.ru</a></p>
       </div>
     </div>
   </div>
@@ -462,6 +499,6 @@
   <!-- Scripts -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-  <script type="module" src="./js/app.js?v=20261130-3"></script>
+  <script type="module" src="./js/app.js?v=20261130-8"></script>
 </body>
 </html>

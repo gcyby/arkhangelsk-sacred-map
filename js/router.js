@@ -1,4 +1,4 @@
-import { escapeHtml, STATUS_META, TYPE_LABELS } from './utils.js';
+import { escapeHtml, STATUS_META, TYPE_LABELS } from './utils.js?v=20261130-8';
 
 export function haversineKm(lat1, lon1, lat2, lon2) {
   const R = 6371;

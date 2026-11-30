@@ -8,8 +8,8 @@ import {
   pluralObjects,
   getMarkerSymbol,
   getSilhouetteSvg
-} from './utils.js?v=20261130-3';
-import { Sacred3DViewer } from './viewer3d.js?v=20261130-3';
+} from './utils.js?v=20261130-8';
+import { Sacred3DViewer } from './viewer3d.js?v=20261130-8';
 import {
   CURATED_TOURS,
   optimizeStopsOrder,
@@ -17,9 +17,11 @@ import {
   exportRouteGPX,
   openPrintableExcursion,
   formatDuration
-} from './router.js?v=20261130-3';
+} from './router.js?v=20261130-8';
 
-const DATA_VERSION = '20261130-3';
+const DATA_VERSION = '20261130-8';
+const YEAR_MIN_DEFAULT = 1045;
+const YEAR_MAX_DEFAULT = 2026;
 
 const SZFO_BOUNDS = [[54.3, 19.6], [70.0, 66.2]];
 
@@ -50,6 +52,8 @@ const state = {
   district: 'all',
   material: 'all',
   confession: 'all',
+  yearMin: YEAR_MIN_DEFAULT,
+  yearMax: YEAR_MAX_DEFAULT,
   search: '',
   onlyPhoto: false,
   only3d: false,
@@ -74,7 +78,9 @@ const state = {
 const els = {
   statTotal: document.getElementById('statTotal'),
   statActive: document.getElementById('statActive'),
+  statRestoring: document.getElementById('statRestoring'),
   statInactive: document.getElementById('statInactive'),
+  statRuins: document.getElementById('statRuins'),
   statLost: document.getElementById('statLost'),
   sidebar: document.getElementById('sidebar'),
   toggleSidebarBtn: document.getElementById('toggleSidebarBtn'),
@@ -85,6 +91,10 @@ const els = {
   districtSelect: document.getElementById('districtSelect'),
   materialSelect: document.getElementById('materialSelect'),
   confessionSelect: document.getElementById('confessionSelect'),
+  yearMinInput: document.getElementById('yearMinInput'),
+  yearMaxInput: document.getElementById('yearMaxInput'),
+  yearRangeLabel: document.getElementById('yearRangeLabel'),
+  yearRangeFill: document.getElementById('yearRangeFill'),
   onlyPhotoCheck: document.getElementById('onlyPhotoCheck'),
   only3dCheck: document.getElementById('only3dCheck'),
   onlyHeritageCheck: document.getElementById('onlyHeritageCheck'),
@@ -121,6 +131,7 @@ const els = {
   detailTitle: document.getElementById('detailTitle'),
   detailLocation: document.getElementById('detailLocation'),
   lossCallout: document.getElementById('lossCallout'),
+  lossCalloutTitle: document.getElementById('lossCalloutTitle'),
   lossReasonMeta: document.getElementById('lossReasonMeta'),
   lossReasonText: document.getElementById('lossReasonText'),
   detailMetaGrid: document.getElementById('detailMetaGrid'),
@@ -332,17 +343,22 @@ function populateDistricts() {
 function updateTopStats() {
   const total = state.allObjects.length;
   const active = state.allObjects.filter(o => o.status === 'active').length;
+  const restoring = state.allObjects.filter(o => o.status === 'restoring').length;
   const inactive = state.allObjects.filter(o => o.status === 'inactive').length;
+  const ruins = state.allObjects.filter(o => o.status === 'ruins').length;
   const lost = state.allObjects.filter(o => o.status === 'lost').length;
   els.statTotal.textContent = total;
   els.statActive.textContent = active;
+  if (els.statRestoring) els.statRestoring.textContent = restoring;
   els.statInactive.textContent = inactive;
+  if (els.statRuins) els.statRuins.textContent = ruins;
   els.statLost.textContent = lost;
 }
 
 function applyFilters() {
   const q = state.search.trim().toLowerCase();
   const bounds = state.syncBounds ? map.getBounds() : null;
+  const isYearFiltered = state.yearMin > YEAR_MIN_DEFAULT || state.yearMax < YEAR_MAX_DEFAULT;
 
   let list = state.allObjects.filter(o => {
     if (state.region !== 'all' && o.region !== state.region) return false;
@@ -351,6 +367,7 @@ function applyFilters() {
     if (state.district !== 'all' && o.district !== state.district) return false;
     if (state.material !== 'all' && o.material !== state.material) return false;
     if (state.confession !== 'all' && o.confession !== state.confession) return false;
+    if (isYearFiltered && (!o.year_num || o.year_num < state.yearMin || o.year_num > state.yearMax)) return false;
     if (state.onlyPhoto && !o.image) return false;
     if (state.only3d && !o.model3d) return false;
     if (state.onlyHeritage && !o.heritage_rank) return false;
@@ -370,7 +387,7 @@ function applyFilters() {
   } else if (state.sort === 'heritage_first') {
     list.sort((a, b) => ((b.heritage_rank || 0) - (a.heritage_rank || 0)) || ((b.featured ? 1 : 0) - (a.featured ? 1 : 0)) || ((b.model3d ? 1 : 0) - (a.model3d ? 1 : 0)) || a.name.localeCompare(b.name, 'ru'));
   } else if (state.sort === 'lost_first') {
-    const order = { lost: 0, inactive: 1, active: 2 };
+    const order = { lost: 0, ruins: 1, restoring: 2, inactive: 3, active: 4 };
     list.sort((a, b) => (order[a.status] - order[b.status]) || ((b.featured ? 1 : 0) - (a.featured ? 1 : 0)));
   } else {
     list.sort((a, b) => ((b.model3d ? 1 : 0) - (a.model3d ? 1 : 0)) || ((b.featured ? 1 : 0) - (a.featured ? 1 : 0)) || ((b.image ? 1 : 0) - (a.image ? 1 : 0)) || ((b.history?.length || 0) - (a.history?.length || 0)));
@@ -575,21 +592,33 @@ function openDetailDrawer(obj) {
     els.galleryStrip.innerHTML = '';
   }
 
-  // Loss Reason Callout
-  if (obj.status === 'lost' || obj.status === 'inactive') {
-    const hasReason = obj.loss_reason || obj.year_lost || obj.status === 'lost';
+  // Loss / Status Reason Callout
+  if (obj.status !== 'active') {
+    const hasReason = obj.loss_reason || obj.year_lost || obj.status === 'lost' || obj.status === 'ruins' || obj.status === 'restoring';
     if (hasReason) {
-      els.lossCallout.classList.remove('hidden');
-      els.lossCallout.classList.toggle('is-inactive', obj.status === 'inactive');
+      els.lossCallout.classList.remove('hidden', 'is-restoring', 'is-inactive', 'is-ruins');
+      if (obj.status === 'restoring') els.lossCallout.classList.add('is-restoring');
+      else if (obj.status === 'ruins') els.lossCallout.classList.add('is-ruins');
+      else if (obj.status === 'inactive') els.lossCallout.classList.add('is-inactive');
+
+      if (els.lossCalloutTitle) {
+        els.lossCalloutTitle.textContent =
+          obj.status === 'lost' ? 'Почему объект утрачен'
+            : obj.status === 'ruins' ? 'Состояние: руины'
+              : obj.status === 'restoring' ? 'Статус: восстанавливается'
+                : 'Почему объект не действует';
+      }
       const metaParts = [];
       if (obj.year_lost) metaParts.push(`Время утраты / закрытия: ${obj.year_lost}`);
       if (obj.loss_category) metaParts.push(`Причина: ${obj.loss_category}`);
       els.lossReasonMeta.textContent = metaParts.join(' · ');
-      els.lossReasonText.textContent = obj.loss_reason || (
-        obj.status === 'lost'
-          ? 'Храм не сохранился до наших дней (утрачен в XX веке в ходе антирелигиозной кампании или в результате пожара/ветхости; точные архивные детали уточняются).'
-          : 'Объект в настоящее время не действует (закрыт, нуждается в реставрации или используется не по назначению).'
-      );
+      const defaultTexts = {
+        lost: 'Храм не сохранился до наших дней (утрачен в XX веке в ходе антирелигиозной кампании или в результате пожара/ветхости; точные архивные детали уточняются).',
+        ruins: 'Объект сохранился частично или находится в руинированном/аварийном состоянии.',
+        restoring: 'Ведутся работы по сохранению, консервации или восстановлению памятника.',
+        inactive: 'Объект сохранился, однако в настоящее время не действует (закрыт или используется не по назначению).'
+      };
+      els.lossReasonText.textContent = obj.loss_reason || defaultTexts[obj.status] || defaultTexts.inactive;
     } else {
       els.lossCallout.classList.add('hidden');
     }
@@ -691,7 +720,9 @@ function switchMediaTab(tab) {
 function openStatsModal() {
   const total = state.allObjects.length;
   const active = state.allObjects.filter(o => o.status === 'active').length;
+  const restoring = state.allObjects.filter(o => o.status === 'restoring').length;
   const inactive = state.allObjects.filter(o => o.status === 'inactive').length;
+  const ruins = state.allObjects.filter(o => o.status === 'ruins').length;
   const lost = state.allObjects.filter(o => o.status === 'lost').length;
   const heritage = state.allObjects.filter(o => (o.heritage_rank || 0) > 0).length;
   const wood = state.allObjects.filter(o => o.material === 'wood').length;
@@ -720,7 +751,9 @@ function openStatsModal() {
     <div class="stats-grid">
       <div class="stat-box"><div class="stat-box-val">${total}</div><div class="stat-box-lbl">Всего объектов</div></div>
       <div class="stat-box"><div class="stat-box-val" style="color:var(--active)">${active}</div><div class="stat-box-lbl">Действующих</div></div>
-      <div class="stat-box"><div class="stat-box-val" style="color:var(--inactive)">${inactive}</div><div class="stat-box-lbl">Недействующих / руин</div></div>
+      <div class="stat-box"><div class="stat-box-val" style="color:var(--restoring)">${restoring}</div><div class="stat-box-lbl">Восстанавливаются</div></div>
+      <div class="stat-box"><div class="stat-box-val" style="color:var(--inactive)">${inactive}</div><div class="stat-box-lbl">Не действуют</div></div>
+      <div class="stat-box"><div class="stat-box-val" style="color:var(--ruins)">${ruins}</div><div class="stat-box-lbl">Руины</div></div>
       <div class="stat-box"><div class="stat-box-val" style="color:var(--lost)">${lost}</div><div class="stat-box-lbl">Утраченных памятников</div></div>
       <div class="stat-box"><div class="stat-box-val" style="color:#6d4c00">${heritage}</div><div class="stat-box-lbl">Культурное наследие (ОКН)</div></div>
       <div class="stat-box"><div class="stat-box-val">${wood}</div><div class="stat-box-lbl">Деревянное зодчество</div></div>
@@ -803,6 +836,70 @@ function initEvents() {
   els.districtSelect.addEventListener('change', () => { state.district = els.districtSelect.value; applyFilters(); });
   els.materialSelect.addEventListener('change', () => { state.material = els.materialSelect.value; applyFilters(); });
   els.confessionSelect.addEventListener('change', () => { state.confession = els.confessionSelect.value; applyFilters(); });
+
+  const syncYearRangeUI = () => {
+    if (!els.yearMinInput || !els.yearMaxInput) return;
+    const span = YEAR_MAX_DEFAULT - YEAR_MIN_DEFAULT;
+    const leftPct = ((state.yearMin - YEAR_MIN_DEFAULT) / span) * 100;
+    const rightPct = ((state.yearMax - YEAR_MIN_DEFAULT) / span) * 100;
+    if (els.yearRangeFill) {
+      els.yearRangeFill.style.left = `${leftPct}%`;
+      els.yearRangeFill.style.width = `${Math.max(0, rightPct - leftPct)}%`;
+    }
+    if (els.yearRangeLabel) {
+      els.yearRangeLabel.textContent = (state.yearMin === YEAR_MIN_DEFAULT && state.yearMax === YEAR_MAX_DEFAULT)
+        ? `Все годы (${YEAR_MIN_DEFAULT}–${YEAR_MAX_DEFAULT})`
+        : `${state.yearMin} – ${state.yearMax} гг.`;
+    }
+    document.querySelectorAll('.year-preset-btn').forEach(btn => {
+      const bMin = Number(btn.dataset.ymin);
+      const bMax = Number(btn.dataset.ymax);
+      btn.classList.toggle('active', state.yearMin === bMin && state.yearMax === bMax);
+    });
+  };
+  let yearFilterTimer = null;
+  const scheduleYearFilter = () => {
+    syncYearRangeUI();
+    clearTimeout(yearFilterTimer);
+    yearFilterTimer = setTimeout(applyFilters, 70);
+  };
+  if (els.yearMinInput && els.yearMaxInput) {
+    els.yearMinInput.addEventListener('input', () => {
+      const val = Math.min(Number(els.yearMinInput.value), state.yearMax);
+      state.yearMin = val;
+      els.yearMinInput.value = String(val);
+      els.yearMinInput.style.zIndex = '3';
+      els.yearMaxInput.style.zIndex = '2';
+      scheduleYearFilter();
+    });
+    els.yearMaxInput.addEventListener('input', () => {
+      const val = Math.max(Number(els.yearMaxInput.value), state.yearMin);
+      state.yearMax = val;
+      els.yearMaxInput.value = String(val);
+      els.yearMaxInput.style.zIndex = '3';
+      els.yearMinInput.style.zIndex = '2';
+      scheduleYearFilter();
+    });
+    document.querySelectorAll('.year-preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const bMin = Number(btn.dataset.ymin);
+        const bMax = Number(btn.dataset.ymax);
+        if (state.yearMin === bMin && state.yearMax === bMax) {
+          state.yearMin = YEAR_MIN_DEFAULT;
+          state.yearMax = YEAR_MAX_DEFAULT;
+        } else {
+          state.yearMin = bMin;
+          state.yearMax = bMax;
+        }
+        els.yearMinInput.value = String(state.yearMin);
+        els.yearMaxInput.value = String(state.yearMax);
+        syncYearRangeUI();
+        applyFilters();
+      });
+    });
+    syncYearRangeUI();
+  }
+
   els.onlyPhotoCheck.addEventListener('change', () => { state.onlyPhoto = els.onlyPhotoCheck.checked; applyFilters(); });
   els.only3dCheck.addEventListener('change', () => { state.only3d = els.only3dCheck.checked; applyFilters(); });
   if (els.onlyHeritageCheck) {
@@ -830,6 +927,8 @@ function initEvents() {
     state.district = 'all';
     state.material = 'all';
     state.confession = 'all';
+    state.yearMin = YEAR_MIN_DEFAULT;
+    state.yearMax = YEAR_MAX_DEFAULT;
     state.search = '';
     state.onlyPhoto = false;
     state.only3d = false;
@@ -842,6 +941,11 @@ function initEvents() {
     els.districtSelect.value = 'all';
     els.materialSelect.value = 'all';
     els.confessionSelect.value = 'all';
+    if (els.yearMinInput && els.yearMaxInput) {
+      els.yearMinInput.value = String(YEAR_MIN_DEFAULT);
+      els.yearMaxInput.value = String(YEAR_MAX_DEFAULT);
+      syncYearRangeUI();
+    }
     els.onlyPhotoCheck.checked = false;
     els.only3dCheck.checked = false;
     if (els.onlyHeritageCheck) els.onlyHeritageCheck.checked = false;
