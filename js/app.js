@@ -8,8 +8,8 @@ import {
   pluralObjects,
   getMarkerSymbol,
   getSilhouetteSvg
-} from './utils.js?v=20261130-8';
-import { Sacred3DViewer } from './viewer3d.js?v=20261130-8';
+} from './utils.js?v=20261201-1';
+import { Sacred3DViewer } from './viewer3d.js?v=20261201-1';
 import {
   CURATED_TOURS,
   optimizeStopsOrder,
@@ -17,9 +17,9 @@ import {
   exportRouteGPX,
   openPrintableExcursion,
   formatDuration
-} from './router.js?v=20261130-8';
+} from './router.js?v=20261201-1';
 
-const DATA_VERSION = '20261130-8';
+const DATA_VERSION = '20261201-1';
 const YEAR_MIN_DEFAULT = 1045;
 const YEAR_MAX_DEFAULT = 2026;
 
